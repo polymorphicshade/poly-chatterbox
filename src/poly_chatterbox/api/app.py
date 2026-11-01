@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from .. import __version__
 from ..audio import Audio, load_audio
 from ..backends import GENERATION_OPTIONS, MULTILINGUAL_VERSIONS, BackendError
-from ..engine import MODEL_LABELS, Engine, SynthesisResult, get_engine
+from ..engine import MAX_ITERATIONS, MODEL_LABELS, Engine, SynthesisResult, get_engine
 from ..languages import LANGUAGES, SAMPLES
 from ..presets import describe_presets
 from ..text import EVENT_TAGS
@@ -42,6 +42,10 @@ TRANSLATE_FROM = Form(None, description="Language the text is written in (code o
                                         "language first: the model's own (English) or the multilingual `language`. "
                                         "[tags] and markup are kept.")
 GENERATION = Form(None, description="GenerationOptions (see Schemas) as JSON, e.g. {\"temperature\": 0.7, \"seed\": 1}.")
+ITERATIONS = Form(1, ge=1, le=MAX_ITERATIONS,
+                  description="Re-clone passes. Each pass after the first is cloned from the previous pass's output, so "
+                              "the voice drifts further from the reference each time (like copying a copy). The text "
+                              "must give at least 5 s of speech per pass. Can't be combined with [voice] spans.")
 
 
 def _audio_response(result: SynthesisResult) -> Response:
@@ -280,31 +284,34 @@ def create_app(engine: Optional[Engine] = None) -> FastAPI:
     @app.post("/api/tts/original", tags=["tts"], response_class=Response, responses=WAV)
     async def original(text: str = TEXT, ref_audio: Optional[UploadFile] = REF_AUDIO,
                        voice_id: Optional[str] = VOICE_ID, generation: Optional[str] = GENERATION,
-                       preset: Optional[str] = PRESET, translate_from: Optional[str] = TRANSLATE_FROM):
+                       preset: Optional[str] = PRESET, translate_from: Optional[str] = TRANSLATE_FROM,
+                       iterations: int = ITERATIONS):
         """Chatterbox (English, 500M): voice cloning with exaggeration and CFG/pace control."""
         ref, gen = await _read_upload(ref_audio), _generation_form(generation)
         return _audio_response(await run_in_threadpool(eng().original, text, ref, voice_id or None, params(gen),
-                                                       preset or None, translate_from or None))
+                                                       preset or None, translate_from or None, iterations))
 
-    async def _turbo(text, ref_audio, voice_id, generation, preset, translate_from, nano: bool) -> Response:
+    async def _turbo(text, ref_audio, voice_id, generation, preset, translate_from, iterations, nano: bool) -> Response:
         ref, gen = await _read_upload(ref_audio), _generation_form(generation)
         result = await run_in_threadpool(eng().turbo, text, ref, voice_id or None, params(gen), nano, preset or None,
-                                         translate_from or None)
+                                         translate_from or None, iterations)
         return _audio_response(result)
 
     @app.post("/api/tts/turbo", tags=["tts"], response_class=Response, responses=WAV)
     async def turbo(text: str = TEXT, ref_audio: Optional[UploadFile] = REF_AUDIO,
                     voice_id: Optional[str] = VOICE_ID, generation: Optional[str] = GENERATION,
-                    preset: Optional[str] = PRESET, translate_from: Optional[str] = TRANSLATE_FROM):
+                    preset: Optional[str] = PRESET, translate_from: Optional[str] = TRANSLATE_FROM,
+                    iterations: int = ITERATIONS):
         """Chatterbox-Turbo (English, 350M): low-latency TTS with paralinguistic tags such as [laugh] and [cough]."""
-        return await _turbo(text, ref_audio, voice_id, generation, preset, translate_from, nano=False)
+        return await _turbo(text, ref_audio, voice_id, generation, preset, translate_from, iterations, nano=False)
 
     @app.post("/api/tts/nano", tags=["tts"], response_class=Response, responses=WAV)
     async def nano(text: str = TEXT, ref_audio: Optional[UploadFile] = REF_AUDIO,
                    voice_id: Optional[str] = VOICE_ID, generation: Optional[str] = GENERATION,
-                   preset: Optional[str] = PRESET, translate_from: Optional[str] = TRANSLATE_FROM):
+                   preset: Optional[str] = PRESET, translate_from: Optional[str] = TRANSLATE_FROM,
+                   iterations: int = ITERATIONS):
         """Chatterbox-Nano (English, 110M): Turbo's architecture in a CPU-friendly size, with the same tags."""
-        return await _turbo(text, ref_audio, voice_id, generation, preset, translate_from, nano=True)
+        return await _turbo(text, ref_audio, voice_id, generation, preset, translate_from, iterations, nano=True)
 
     @app.post("/api/tts/multilingual", tags=["tts"], response_class=Response, responses=WAV)
     async def multilingual(
@@ -316,11 +323,12 @@ def create_app(engine: Optional[Engine] = None) -> FastAPI:
         generation: Optional[str] = GENERATION,
         preset: Optional[str] = PRESET,
         translate_from: Optional[str] = TRANSLATE_FROM,
+        iterations: int = ITERATIONS,
     ):
         """Chatterbox Multilingual (23 languages): voice cloning across languages, optionally translating the text first."""
         ref, gen = await _read_upload(ref_audio), _generation_form(generation)
         result = await run_in_threadpool(eng().multilingual, text, language, ref, voice_id or None, version or None,
-                                         params(gen), preset or None, translate_from or None)
+                                         params(gen), preset or None, translate_from or None, iterations)
         return _audio_response(result)
 
     @app.post("/api/vc", tags=["tts"], response_class=Response, responses=WAV)

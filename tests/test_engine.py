@@ -318,3 +318,34 @@ def test_isolate_vocals(engine):
     assert engine.backend.calls[-1][0] == "isolate_vocals"
     with pytest.raises(ValueError, match="silent"):
         engine.isolate_vocals((np.zeros(16000, dtype=np.float32), 16000))
+
+
+LONG_TEXT = "This sentence is long enough to give a few seconds of speech, so it can be cloned again. " * 2
+
+
+def test_reclone_feeds_each_pass_back(engine):
+    res = engine.turbo(LONG_TEXT, iterations=3, params=GenerationParams(seed=1))
+    calls = [c[1] for c in engine.backend.calls if c[0] == "synthesize"]
+    # Pass 1 uses the built-in voice; passes 2 and 3 are cloned from the previous output.
+    assert [c["voice"] for c in calls] == [False, True, True]
+    assert res.voice == "default" and res.details["iterations"] == 3 and len(res.details["pass_durations"]) == 3
+    # Each pass sounds different (the mock's tone depends on the reference), and the last one is returned.
+    assert not np.array_equal(res.audio, engine.turbo(LONG_TEXT, params=GenerationParams(seed=1)).audio)
+    assert "iterations" not in engine.turbo(LONG_TEXT).details
+
+
+def test_reclone_translates_once_and_keeps_details(engine):
+    res = engine.multilingual(LONG_TEXT, "fr", iterations=2, translate_from="en", preset="calm")
+    assert len([c for c in engine.backend.calls if c[0] == "translate"]) == 1
+    assert res.voice == "sample_fr" and res.details["translated_from"] == "en" and res.details["preset"] == "calm"
+
+
+def test_reclone_validation(engine):
+    with pytest.raises(ValueError, match="between 1 and 10"):
+        engine.original(LONG_TEXT, iterations=0)
+    with pytest.raises(ValueError, match="between 1 and 10"):
+        engine.original(LONG_TEXT, iterations=11)
+    with pytest.raises(ValueError, match="Pass 1 produced only"):
+        engine.original("Too short.", iterations=2)
+    with pytest.raises(ValueError, match=r"\[voice\] spans"):
+        engine.original(LONG_TEXT + " [voice: podcast]Hi[/voice]", iterations=2)

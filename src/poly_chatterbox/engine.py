@@ -24,6 +24,7 @@ from .prompts import Prompt, PromptStore
 from .text import parse_markup, translate_markup
 
 MODEL_LABELS = {ORIGINAL: "Chatterbox", TURBO: "Chatterbox-Turbo", NANO: "Chatterbox-Nano", MULTILINGUAL: "Chatterbox Multilingual"}
+MAX_ITERATIONS = 10  # re-clone passes per request
 
 
 @dataclass
@@ -65,22 +66,25 @@ class Engine:
 
     def original(self, text: str, ref_audio: Optional[Audio] = None, voice_id: Optional[str] = None,
                  params: Optional[GenerationParams] = None, preset: Optional[str] = None,
-                 translate_from: Optional[str] = None) -> SynthesisResult:
-        """Chatterbox (English, 500M): zero-shot cloning with exaggeration and CFG/pace control."""
+                 translate_from: Optional[str] = None, iterations: int = 1) -> SynthesisResult:
+        """Chatterbox (English, 500M): zero-shot cloning with exaggeration and CFG/pace control.
+
+        ``iterations``: re-clone passes. Each pass after the first uses the previous pass's output as its reference clip.
+        """
         return self._tts(ORIGINAL, text, ref_audio, voice_id, params or GenerationParams(), preset=preset,
-                         translate_from=translate_from)
+                         translate_from=translate_from, iterations=iterations)
 
     def turbo(self, text: str, ref_audio: Optional[Audio] = None, voice_id: Optional[str] = None,
               params: Optional[GenerationParams] = None, nano: bool = False, preset: Optional[str] = None,
-              translate_from: Optional[str] = None) -> SynthesisResult:
+              translate_from: Optional[str] = None, iterations: int = 1) -> SynthesisResult:
         """Chatterbox-Turbo (350M) or -Nano (110M): fast English TTS with paralinguistic tags like [laugh]."""
         return self._tts(NANO if nano else TURBO, text, ref_audio, voice_id, params or GenerationParams(), preset=preset,
-                         translate_from=translate_from)
+                         translate_from=translate_from, iterations=iterations)
 
     def multilingual(self, text: str, language: str, ref_audio: Optional[Audio] = None,
                      voice_id: Optional[str] = None, version: Optional[str] = None,
                      params: Optional[GenerationParams] = None, preset: Optional[str] = None,
-                     translate_from: Optional[str] = None) -> SynthesisResult:
+                     translate_from: Optional[str] = None, iterations: int = 1) -> SynthesisResult:
         """Chatterbox Multilingual (23 languages). Without a voice, the language's sample speaker is used.
 
         ``translate_from``: the language the text is written in; it is translated into ``language`` first.
@@ -93,7 +97,7 @@ class Engine:
             voice_id = f"sample_{lang}"
         p = params or GenerationParams()
         return self._tts(MULTILINGUAL, text, ref_audio, voice_id, p, language=lang, version=version, preset=preset,
-                         translate_from=translate_from)
+                         translate_from=translate_from, iterations=iterations)
 
     def convert(self, source: Audio, target_audio: Optional[Audio] = None,
                 target_voice_id: Optional[str] = None) -> SynthesisResult:
@@ -245,11 +249,13 @@ class Engine:
 
     def _tts(self, model: str, text: str, ref_audio: Optional[Audio], voice_id: Optional[str],
              params: GenerationParams, language: Optional[str] = None, version: Optional[str] = None,
-             preset: Optional[str] = None, translate_from: Optional[str] = None) -> SynthesisResult:
+             preset: Optional[str] = None, translate_from: Optional[str] = None, iterations: int = 1) -> SynthesisResult:
         if not text or not text.strip():
             raise ValueError("Text is required.")
         if ref_audio is not None and voice_id:
             raise ValueError("Give at most one of ref_audio or voice_id.")
+        if not 1 <= iterations <= MAX_ITERATIONS:
+            raise ValueError(f"iterations must be between 1 and {MAX_ITERATIONS}.")
         translated_from = None
         if translate_from and translate_from.strip().lower() not in ("", "none"):
             # The English models speak English; Multilingual speaks the requested language.
@@ -259,6 +265,37 @@ class Engine:
             else:
                 translated_from = None
         params = apply_preset(preset, params, model)  # explicit options win over the preset's
+        if iterations > 1 and any(s.voice for s in parse_markup(text, self.settings.max_chunk_chars, model)):
+            raise ValueError("Re-cloning (iterations > 1) can't be combined with [voice] spans: the other voices would "
+                             "leak into the reference that is fed back.")
+
+        t0 = time.perf_counter()
+        result = self._synthesize(model, text, ref_audio, voice_id, params, language, version)
+        passes = [round(result.duration, 3)]
+        for n in range(2, iterations + 1):
+            # Re-clone: the previous take becomes the reference clip of the next one.
+            spoken = len(A.trim_silence(result.audio, result.sample_rate)) / result.sample_rate
+            if spoken < self.settings.min_ref_seconds:
+                raise ValueError(
+                    f"Pass {n - 1} produced only {spoken:.1f}s of speech, but feeding it back as the reference needs at "
+                    f"least {self.settings.min_ref_seconds:g}s: use a longer text.")
+            again = self._synthesize(model, text, (result.audio, result.sample_rate), None, params, language, version)
+            again.voice = result.voice  # still the voice the request started from
+            again.warnings = list(dict.fromkeys(result.warnings + again.warnings))
+            result = again
+            passes.append(round(result.duration, 3))
+        result.elapsed = time.perf_counter() - t0
+        if iterations > 1:
+            result.details.update({"iterations": iterations, "pass_durations": passes})
+        if preset:
+            result.details["preset"] = preset.strip().lower()
+        if translated_from:
+            result.details["translated_from"] = translated_from
+        return result
+
+    def _synthesize(self, model: str, text: str, ref_audio: Optional[Audio], voice_id: Optional[str],
+                    params: GenerationParams, language: Optional[str], version: Optional[str]) -> SynthesisResult:
+        """One take of the (already translated) text, with the preset already applied to ``params``."""
         segments = parse_markup(text, self.settings.max_chunk_chars, model)
         warnings: list[str] = []
         voice, label = self._voice(ref_audio, voice_id, warnings)
@@ -294,11 +331,6 @@ class Engine:
             wavs.update(zip(indices, out))
         pieces = [A.silence(s.pause, sr) if s.is_pause else wavs[i] for i, s in enumerate(segments)]
         details: dict[str, Any] = {"model": MODEL_LABELS[model] + (f" {version}" if version else "")}
-        if preset:
-            details["preset"] = preset.strip().lower()
-
-        if translated_from:
-            details["translated_from"] = translated_from
         used = list(dict.fromkeys(voices[k[0]][1] for k in runs))
         if len(used) > 1:
             details["voices"] = used

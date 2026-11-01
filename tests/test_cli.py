@@ -157,3 +157,13 @@ def test_vocals(engine, tmp_path, ref_wav, capsys):
     code, stdout, err = run(capsys, "vocals", str(ref_wav), "-o", str(out), "--json")
     assert code == 0 and out.is_file(), err
     assert json.loads(stdout)["mode"] == "vocals"
+
+
+def test_reclone_iterations(engine, tmp_path, capsys):
+    out = tmp_path / "recloned.wav"
+    text = "This sentence is long enough to give a few seconds of speech, so it can be cloned again. " * 2
+    code, stdout, err = run(capsys, "original", text, "--iterations", "2", "-o", str(out), "--json")
+    assert code == 0, err
+    assert json.loads(stdout)["iterations"] == 2
+    code, _, err = run(capsys, "original", "Short.", "--iterations", "2", "-o", str(out))
+    assert code == 2 and "Pass 1 produced only" in err

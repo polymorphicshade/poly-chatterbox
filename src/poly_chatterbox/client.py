@@ -19,6 +19,11 @@ def _load(path: Optional[Path]):
     return load_audio(path) if path else None
 
 
+def _iterations(n: int) -> Optional[str]:
+    """The ``iterations`` form field: only sent when re-cloning, so older servers keep working."""
+    return str(n) if n and n != 1 else None
+
+
 class LocalClient:
     def __init__(self, engine=None):
         from .engine import get_engine
@@ -36,17 +41,19 @@ class LocalClient:
         return GenerationParams(**(gen or {}))
 
     def original(self, text, ref_audio: Optional[Path] = None, voice_id=None, generation=None,
-                 preset=None, translate_from=None) -> Result:
-        return self._out(self.engine.original(text, _load(ref_audio), voice_id, self._params(generation), preset, translate_from))
+                 preset=None, translate_from=None, iterations=1) -> Result:
+        return self._out(self.engine.original(text, _load(ref_audio), voice_id, self._params(generation), preset, translate_from,
+                                              iterations))
 
     def turbo(self, text, ref_audio: Optional[Path] = None, voice_id=None, generation=None, nano=False,
-              preset=None, translate_from=None) -> Result:
-        return self._out(self.engine.turbo(text, _load(ref_audio), voice_id, self._params(generation), nano, preset, translate_from))
+              preset=None, translate_from=None, iterations=1) -> Result:
+        return self._out(self.engine.turbo(text, _load(ref_audio), voice_id, self._params(generation), nano, preset, translate_from,
+                                           iterations))
 
     def multilingual(self, text, language, ref_audio: Optional[Path] = None, voice_id=None, version=None,
-                     generation=None, preset=None, translate_from=None) -> Result:
+                     generation=None, preset=None, translate_from=None, iterations=1) -> Result:
         return self._out(self.engine.multilingual(text, language, _load(ref_audio), voice_id, version,
-                                                  self._params(generation), preset, translate_from))
+                                                  self._params(generation), preset, translate_from, iterations))
 
     def translate(self, text, source, target) -> dict:
         return self.engine.translate(text, source, target)
@@ -150,22 +157,24 @@ class HttpClient:
         return self._audio(self.http.post(path, data=data, files=self._files(**files)))
 
     def original(self, text, ref_audio: Optional[Path] = None, voice_id=None, generation=None,
-                 preset=None, translate_from=None) -> Result:
+                 preset=None, translate_from=None, iterations=1) -> Result:
         return self._post_form("/api/tts/original", dict(text=text, voice_id=voice_id, generation=generation,
-                                                          preset=preset, translate_from=translate_from), ref_audio=ref_audio)
+                                                          preset=preset, translate_from=translate_from,
+                                                          iterations=_iterations(iterations)), ref_audio=ref_audio)
 
     def turbo(self, text, ref_audio: Optional[Path] = None, voice_id=None, generation=None, nano=False,
-              preset=None, translate_from=None) -> Result:
+              preset=None, translate_from=None, iterations=1) -> Result:
         return self._post_form("/api/tts/nano" if nano else "/api/tts/turbo",
                                dict(text=text, voice_id=voice_id, generation=generation, preset=preset,
-                                    translate_from=translate_from),
+                                    translate_from=translate_from, iterations=_iterations(iterations)),
                                ref_audio=ref_audio)
 
     def multilingual(self, text, language, ref_audio: Optional[Path] = None, voice_id=None, version=None,
-                     generation=None, preset=None, translate_from=None) -> Result:
+                     generation=None, preset=None, translate_from=None, iterations=1) -> Result:
         return self._post_form("/api/tts/multilingual", dict(text=text, language=language, voice_id=voice_id,
                                                               version=version, generation=generation, preset=preset,
-                                                              translate_from=translate_from), ref_audio=ref_audio)
+                                                              translate_from=translate_from,
+                                                              iterations=_iterations(iterations)), ref_audio=ref_audio)
 
     def translate(self, text, source, target) -> dict:
         return self._check(self.http.post("/api/translate", data=dict(text=text, source=source, target=target))).json()

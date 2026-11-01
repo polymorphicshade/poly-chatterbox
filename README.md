@@ -16,6 +16,7 @@ A toolkit around [Chatterbox](https://github.com/resemble-ai/chatterbox) with a 
 | Translate a recording (speech in, translated speech out) | Speech Translation | `POST /api/translate/speech` | `poly-chatterbox translate-speech` |
 | Vocal isolation (extract voices from a music track) | Isolate Vocals | `POST /api/vocals` | `poly-chatterbox vocals` |
 | Zero-shot voice cloning (≥ 5 s clip) | every TTS mode | `ref_audio` / `voice_id` on each endpoint | `--ref-audio` / `--voice` |
+| Re-cloning: repeat a clone N times, feeding each take back as the reference | "Re-clone passes" in every TTS mode | `iterations` on each TTS endpoint | `--iterations N` |
 | Voice conversion | Voice Conversion | `POST /api/vc` | `poly-chatterbox convert` |
 | Live voice conversion from a microphone (e.g. into Discord) | Voice Changer desktop window / `PolyVoiceChanger.exe` (runs on your PC) | `POST /api/vc` per phrase | `poly-chatterbox stream` |
 | Voice library (built-in, 24 demo voices, your saved clones) | voice picker in every mode | `GET/POST/DELETE /api/voices` | `poly-chatterbox voices` |
@@ -106,6 +107,20 @@ Tips from upstream:
 * **Your clones**: save one with `poly-chatterbox voices add`, `POST /api/voices` or the UI. They are stored in `data/voices/`.
 
 Any voice works with any model and as a voice conversion target. `poly-chatterbox voices list` lists every voice.
+
+### Re-cloning (repeating a clone)
+
+With `iterations` above 1, the clone is repeated: pass 1 speaks the text in the chosen voice, then each later pass clones from the previous pass's output, and only the last pass is returned. Its metadata has `iterations` and `pass_durations`.
+
+Re-cloning moves the voice away from the reference, not toward a voice you have in mind. The model only imitates the clip it is given and has no idea what you are aiming for, so each pass copies the previous one's quirks and adds its own, like photocopying a photocopy. In practice the voice usually drifts (timbre, accent, recording quality) and then settles on whatever the model finds easiest to reproduce. Use it to explore variations of a voice: try a few seeds, keep a take you like (*Use as reference clip* in the web UI, or save it to the library) and keep going from there. To get closer to a specific voice, the most reliable step is still a better reference clip: about 10 s of clean speech, cleaned with *Clean Audio* or *Isolate Vocals* if needed.
+
+* Every pass must be at least 5 s long to be used as a reference, so give it a sentence or two of text. N passes take N times as long; at most 10 passes per request.
+* `[voice]` spans aren't allowed with re-cloning, since the other voices would end up in the fed-back reference. `[pause]` and `[settings]` work as usual, and a seed or preset applies to every pass.
+
+```sh
+poly-chatterbox turbo "$(cat paragraph.txt)" --ref-audio me.wav --iterations 3 --seed 5 -o pass3.wav
+curl -X POST localhost:8000/api/tts/original -F text="$(cat paragraph.txt)" -F voice_id=podcast -F iterations=4 -o pass4.wav
+```
 
 ## Live voice conversion (Discord and other apps)
 

@@ -76,6 +76,10 @@ def _add_tts(p: argparse.ArgumentParser, models: tuple[str, ...]) -> None:
     voice = p.add_mutually_exclusive_group()
     voice.add_argument("--ref-audio", type=Path, help="Reference clip of the voice to clone, >= 5 s (WAV/FLAC/OGG/MP3).")
     voice.add_argument("--voice", help="Library voice id (see `poly-chatterbox voices list`).")
+    p.add_argument("--iterations", type=int, default=1, metavar="N",
+                   help="Re-clone N times (1-10, default 1): each pass after the first is cloned from the previous pass's "
+                        "output, so the voice drifts further from the reference each time. The text must give >= 5 s "
+                        "of speech.")
     _add_output(p)
     g = p.add_argument_group("generation options", "Unset options use the model defaults.")
     _add_generation_options(g, models)
@@ -341,16 +345,17 @@ def run(args) -> int:
         if not args.ref_audio and not args.voice:
             args.voice = saved.get("voice_id")
     if cmd == "original":
-        wav, meta = client.original(text, args.ref_audio, args.voice, gen, args.emotion, args.translate_from)
+        wav, meta = client.original(text, args.ref_audio, args.voice, gen, args.emotion, args.translate_from, args.iterations)
     elif cmd in ("turbo", "nano"):
         wav, meta = client.turbo(text, args.ref_audio, args.voice, gen, nano=cmd == "nano", preset=args.emotion,
-                                 translate_from=args.translate_from)
+                                 translate_from=args.translate_from, iterations=args.iterations)
     elif cmd == "multilingual":
         language = args.language or saved.get("language")
         if not language:
             raise ValueError("A language is required: use -l, or a saved prompt that has one.")
         wav, meta = client.multilingual(text, language, args.ref_audio, args.voice,
-                                        args.model_version or saved.get("version"), gen, args.emotion, args.translate_from)
+                                        args.model_version or saved.get("version"), gen, args.emotion, args.translate_from,
+                                        args.iterations)
     else:  # pragma: no cover - argparse enforces the choices
         raise SystemExit(f"unknown command {cmd}")
     _write_output(args, wav, meta)

@@ -294,3 +294,14 @@ def test_isolate_vocals(client):
 def test_web_ui_has_vocals(client):
     js = client.get("/static/app.js").text
     assert "/api/vocals" in js and "Isolate Vocals" in js
+
+
+def test_reclone_iterations(client):
+    text = "This sentence is long enough to give a few seconds of speech, so it can be cloned again. " * 2
+    res = client.post("/api/tts/turbo", data={"text": text, "iterations": "3"}, files=ref())
+    assert_wav(res)
+    assert meta(res)["iterations"] == 3 and meta(res)["voice"] == "upload"
+    assert client.post("/api/tts/original", data={"text": text, "iterations": "11"}).status_code == 422
+    res = client.post("/api/tts/multilingual", data={"text": "Court.", "language": "fr", "iterations": "2"})
+    assert res.status_code == 400 and "Pass 1 produced only" in res.json()["detail"]
+    assert "Re-clone passes" in client.get("/static/app.js").text

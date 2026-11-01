@@ -57,7 +57,7 @@ function newWorkspace(name) {
     id: uid(), name: name || `Workspace ${app.workspaces.length + 1}`, mode: "turbo",
     text: SAMPLE_TEXTS.turbo, language: "fr", version: "",
     voiceSource: "builtin", voiceId: "podcast", wrapVoice: "", promptId: "", saveName: "",
-    voiceFilter: { q: "", kind: "" }, gen: {}, whisperLang: "", preset: {}, translateFrom: "",
+    voiceFilter: { q: "", kind: "" }, gen: {}, whisperLang: "", preset: {}, translateFrom: "", iterations: 1,
   };
 }
 
@@ -381,6 +381,18 @@ function voiceField(ws, { label = "Voice", target = false } = {}) {
   return `<div class="field"><span class="label">${label}</span><div class="segmented">${sources.map(seg).join("")}</div></div>${body}`;
 }
 
+// Re-clone passes: each pass after the first is cloned from the previous pass's output.
+function iterationsField(ws) {
+  const n = ws.iterations || 1;
+  return `<div class="field"><label for="${ws.id}-iterations">Re-clone passes</label>
+    <input id="${ws.id}-iterations" type="number" min="1" max="10" step="1" data-k="iterations" data-num value="${n}">
+    <div class="help">1 is a normal clone. With more, the result of each pass becomes the reference clip for the next, and only
+      the last pass is kept. Every pass imitates the one before it, so small differences add up and the voice drifts
+      further from the original (like a copy of a copy): use it to explore variations, then save one you like to the
+      library. Each pass must be at least ${app.info?.reference_audio?.min_seconds ?? 5} s long, so the text needs a
+      sentence or two, and N passes take N times as long. Not with [voice] spans.</div></div>`;
+}
+
 function genOptions(model) {
   return Object.entries(app.info?.generation_options || {}).filter(([, o]) => model in o.defaults);
 }
@@ -460,7 +472,7 @@ function renderForm(ws) {
   let html = "";
   let submit = "Generate";
   if (mode.model) {
-    html = (mode.model === "multilingual" ? languageField(ws) : "") + translateField(ws, mode.model) + voiceField(ws) + textField(ws, mode.model)
+    html = (mode.model === "multilingual" ? languageField(ws) : "") + translateField(ws, mode.model) + voiceField(ws) + iterationsField(ws) + textField(ws, mode.model)
       + presetField(ws, mode.model) + slidersField(ws, mode.model) + generationField(ws, mode.model);
   } else if (mode.id === "vc") {
     html = audioField(ws, "source", "Speech to convert", "No recording yet. Upload or record the speech whose voice you want to change.")
@@ -889,7 +901,9 @@ function buildRequest(ws) {
     const generation = cleanGen(ws.gen[ws.mode]);
     if (generation) fd.append("generation", JSON.stringify(generation));
     if (ws.translateFrom) fd.append("translate_from", ws.translateFrom);
-    const from = ws.translateFrom ? ` · from ${langName(ws.translateFrom)}` : "";
+    const passes = Math.round(ws.iterations || 1);
+    if (passes > 1) fd.append("iterations", String(passes));
+    const from = (ws.translateFrom ? ` · from ${langName(ws.translateFrom)}` : "") + (passes > 1 ? ` · ${passes} passes` : "");
     if (mode.model === "multilingual") {
       fd.append("language", ws.language);
       if (ws.version) fd.append("version", ws.version);
@@ -996,12 +1010,12 @@ function renderResults(ws) {
     const file = `chatterbox-${m.mode || "audio"}-${rt.results.length - i}.wav`;
     return `<div class="result">${head(r)}
       <audio controls preload="metadata" src="${r.url}" ${i === 0 && !r.played ? "autoplay" : ""}></audio>
-      <div class="meta"><span>${m.duration ?? "?"} s audio</span><span>${m.elapsed ?? "?"} s to generate</span>${m.model ? `<span>${esc(m.model)}</span>` : ""}${m.segments > 1 ? `<span>${m.segments} chunks</span>` : ""}</div>
+      <div class="meta"><span>${m.duration ?? "?"} s audio</span><span>${m.elapsed ?? "?"} s to generate</span>${m.model ? `<span>${esc(m.model)}</span>` : ""}${m.segments > 1 ? `<span>${m.segments} chunks</span>` : ""}${m.iterations ? `<span>${m.iterations} re-clone passes</span>` : ""}</div>
       ${m.transcript ? `<div class="spoken"><div><b>Heard${m.source_language ? " (" + esc(langName(m.source_language)) + ")" : ""}:</b> ${esc(m.transcript)}</div>
         <div><b>Said (${esc(langName(m.language))}):</b> ${esc(m.translation)}</div></div>` : ""}
       ${(m.warnings || []).map((w) => `<div class="warn">${esc(w)}</div>`).join("")}
       <div class="links"><a href="${r.url}" download="${file}">Download WAV</a>
-        ${m.mode === "denoise" || m.mode === "vocals" ? `<button type="button" class="link" data-use-ref="${r.id}" title="Clone a voice from this clip">Use as reference clip</button>` : ""}</div></div>`;
+        ${m.mode === "denoise" || m.mode === "vocals" || m.iterations ? `<button type="button" class="link" data-use-ref="${r.id}" title="Clone a voice from this clip">Use as reference clip</button>` : ""}</div></div>`;
   }).join("");
   // Autoplay only once per result.
   rt.results.forEach((r) => { if (r.url) r.played = true; });
@@ -1024,7 +1038,7 @@ function renderResults(ws) {
     if (!modeOf(ws).model) ws.mode = "turbo";
     save();
     renderModes(ws);
-    await setAudio(ws, "ref", new File([await (await fetch(r.url)).blob()], "cleaned-reference.wav", { type: "audio/wav" }));
+    await setAudio(ws, "ref", new File([await (await fetch(r.url)).blob()], r.meta?.iterations ? "recloned-reference.wav" : "cleaned-reference.wav", { type: "audio/wav" }));
   }));
   list.querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", () => {
     const idx = rt.results.findIndex((r) => r.id === b.dataset.remove);
