@@ -167,3 +167,16 @@ def test_reclone_iterations(engine, tmp_path, capsys):
     assert json.loads(stdout)["iterations"] == 2
     code, _, err = run(capsys, "original", "Short.", "--iterations", "2", "-o", str(out))
     assert code == 2 and "Pass 1 produced only" in err
+
+
+def test_count_writes_one_file_per_take(engine, tmp_path, capsys):
+    out = tmp_path / "take.wav"
+    code, stdout, err = run(capsys, "turbo", "Hello", "--count", "3", "--seed", "4", "-o", str(out), "--json")
+    assert code == 0, err
+    metas = [json.loads(line) for line in stdout.splitlines()]
+    assert [m["seed"] for m in metas] == [4, 5, 6] and [m["take"] for m in metas] == [1, 2, 3]
+    assert all((tmp_path / f"take-{i}.wav").is_file() for i in (1, 2, 3)) and not out.exists()
+    code, _, err = run(capsys, "turbo", "Hello", "--count", "2", "-o", "-")
+    assert code == 2 and "stdout" in err
+    code, _, err = run(capsys, "turbo", "Hello", "--count", "0")
+    assert code == 2 and "between 1 and 20" in err

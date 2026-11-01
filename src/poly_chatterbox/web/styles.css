@@ -140,6 +140,11 @@ textarea[readonly] { opacity: .7; }
 .primary:disabled { opacity: .6; cursor: progress; }
 .actions { display: flex; align-items: center; gap: 12px; }
 .actions .kbd { color: var(--muted); font-size: 12px; }
+.actions { flex-wrap: wrap; }
+.actions .takes { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.actions .takes input { width: 4.5em; }
+.actions .queue-slot { display: flex; align-items: center; gap: 12px; }
+.actions .queue-status { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 6px; }
 .link { border: none; background: none; color: var(--muted); cursor: pointer; padding: 0; text-decoration: underline; font-size: 12px; }
 .link.danger { color: var(--danger); }
 .error { color: var(--danger); margin-top: 10px; white-space: pre-wrap; }

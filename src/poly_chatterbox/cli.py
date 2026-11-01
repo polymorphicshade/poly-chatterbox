@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 from .backends.base import GENERATION_OPTIONS, MULTILINGUAL, MULTILINGUAL_VERSIONS, NANO, ORIGINAL, TTS_MODELS, TURBO
+from .engine import MAX_TAKES
 from .languages import LANGUAGES
 from .presets import EMOTION_PRESETS
 
@@ -80,6 +81,9 @@ def _add_tts(p: argparse.ArgumentParser, models: tuple[str, ...]) -> None:
                    help="Re-clone N times (1-10, default 1): each pass after the first is cloned from the previous pass's "
                         "output, so the voice drifts further from the reference each time. The text must give >= 5 s "
                         "of speech.")
+    p.add_argument("--count", type=int, default=1, metavar="N",
+                   help=f"Generate N takes one after another (1-{MAX_TAKES}), written as OUTPUT-1.wav, OUTPUT-2.wav, … "
+                        "With --seed, take i (from 0) uses seed + i.")
     _add_output(p)
     g = p.add_argument_group("generation options", "Unset options use the model defaults.")
     _add_generation_options(g, models)
@@ -344,21 +348,33 @@ def run(args) -> int:
         gen = {**saved.get("generation", {}), **(gen or {})} or None
         if not args.ref_audio and not args.voice:
             args.voice = saved.get("voice_id")
-    if cmd == "original":
-        wav, meta = client.original(text, args.ref_audio, args.voice, gen, args.emotion, args.translate_from, args.iterations)
-    elif cmd in ("turbo", "nano"):
-        wav, meta = client.turbo(text, args.ref_audio, args.voice, gen, nano=cmd == "nano", preset=args.emotion,
-                                 translate_from=args.translate_from, iterations=args.iterations)
-    elif cmd == "multilingual":
-        language = args.language or saved.get("language")
-        if not language:
-            raise ValueError("A language is required: use -l, or a saved prompt that has one.")
-        wav, meta = client.multilingual(text, language, args.ref_audio, args.voice,
-                                        args.model_version or saved.get("version"), gen, args.emotion, args.translate_from,
+    language = args.language or saved.get("language") if cmd == "multilingual" else None
+    if cmd == "multilingual" and not language:
+        raise ValueError("A language is required: use -l, or a saved prompt that has one.")
+    if not 1 <= args.count <= MAX_TAKES:
+        raise ValueError(f"--count must be between 1 and {MAX_TAKES}.")
+    if args.count > 1 and args.output == "-":
+        raise ValueError("--count writes one file per take, so it can't write to stdout.")
+    output = Path(args.output)
+    for take in range(args.count):
+        # Same as the API's `count`: with a seed, take i uses seed + i so the takes differ.
+        take_gen = {**gen, "seed": gen["seed"] + take} if gen and gen.get("seed") is not None else gen
+        if cmd == "original":
+            wav, meta = client.original(text, args.ref_audio, args.voice, take_gen, args.emotion, args.translate_from,
                                         args.iterations)
-    else:  # pragma: no cover - argparse enforces the choices
-        raise SystemExit(f"unknown command {cmd}")
-    _write_output(args, wav, meta)
+        elif cmd in ("turbo", "nano"):
+            wav, meta = client.turbo(text, args.ref_audio, args.voice, take_gen, nano=cmd == "nano", preset=args.emotion,
+                                     translate_from=args.translate_from, iterations=args.iterations)
+        elif cmd == "multilingual":
+            wav, meta = client.multilingual(text, language, args.ref_audio, args.voice,
+                                            args.model_version or saved.get("version"), take_gen, args.emotion,
+                                            args.translate_from, args.iterations)
+        else:  # pragma: no cover - argparse enforces the choices
+            raise SystemExit(f"unknown command {cmd}")
+        if args.count > 1:
+            args.output = str(output.with_name(f"{output.stem}-{take + 1}{output.suffix or '.wav'}"))
+            meta = {**meta, "take": take + 1, **({"seed": take_gen["seed"]} if take_gen and "seed" in take_gen else {})}
+        _write_output(args, wav, meta)
     return 0
 
 

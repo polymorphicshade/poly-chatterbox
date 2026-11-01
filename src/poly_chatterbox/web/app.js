@@ -33,7 +33,7 @@ const app = {
   voices: [],
   prompts: [],      // saved prompts (GET /api/prompts)
   workspaces: [],   // persisted state objects
-  runtime: {},      // id -> { el, files: {ref, source}, results, busy, recorder, recSlot }
+  runtime: {},      // id -> { el, files: {ref, source}, results, queue, busy, recorder, recSlot }
   activeId: null,
 };
 
@@ -44,6 +44,9 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const uid = () => Math.random().toString(36).slice(2, 10);
 const modeOf = (ws) => MODES.find((m) => m.id === ws.mode) || MODES[0];
 const langName = (code) => app.info?.languages?.[code] || code;
+const MAX_TAKES = 20;
+// Modes where several takes of the same request differ (the TTS models sample), so "Takes" is offered.
+const takesAllowed = (ws) => !!modeOf(ws).model || ws.mode === "speechtranslate";
 
 function setPath(obj, path, value) {
   const keys = path.split(".");
@@ -57,7 +60,7 @@ function newWorkspace(name) {
     id: uid(), name: name || `Workspace ${app.workspaces.length + 1}`, mode: "turbo",
     text: SAMPLE_TEXTS.turbo, language: "fr", version: "",
     voiceSource: "builtin", voiceId: "podcast", wrapVoice: "", promptId: "", saveName: "",
-    voiceFilter: { q: "", kind: "" }, gen: {}, whisperLang: "", preset: {}, translateFrom: "", iterations: 1,
+    voiceFilter: { q: "", kind: "" }, gen: {}, whisperLang: "", preset: {}, translateFrom: "", iterations: 1, takes: 1,
   };
 }
 
@@ -160,6 +163,7 @@ function closeWorkspace(id) {
   const idx = app.workspaces.findIndex((w) => w.id === id);
   app.workspaces.splice(idx, 1);
   if (rt) {
+    rt.queue.length = 0;  // the job running now finishes, nothing after it starts
     rt.results.forEach((r) => r.url && URL.revokeObjectURL(r.url));
     Object.values(rt.files).forEach((f) => f?.url && URL.revokeObjectURL(f.url));
     rt.el.remove();
@@ -188,11 +192,12 @@ function mountWorkspace(ws) {
   const el = $("#workspace-template").content.firstElementChild.cloneNode(true);
   el.dataset.id = ws.id;
   $("#workspaces").appendChild(el);
-  app.runtime[ws.id] = { el, files: { ref: null, source: null }, results: [], busy: false, recorder: null, recSlot: null };
+  app.runtime[ws.id] = { el, files: { ref: null, source: null }, results: [], queue: [], busy: false, recorder: null, recSlot: null };
   $(".clear-results", el).addEventListener("click", () => {
+    // Clears finished results; queued and running jobs stay (cancel those with "Cancel queued").
     const rt = app.runtime[ws.id];
-    rt.results.forEach((r) => r.url && URL.revokeObjectURL(r.url));
-    rt.results = [];
+    rt.results.filter((r) => !r.pending).forEach((r) => r.url && URL.revokeObjectURL(r.url));
+    rt.results = rt.results.filter((r) => r.pending);
     renderResults(ws);
   });
   renderModes(ws);
@@ -515,9 +520,12 @@ function renderForm(ws) {
     html = audioField(ws, "source", "Recording to clean", "Upload or record the audio with background noise.");
     submit = "Remove noise";
   }
+  const takes = takesAllowed(ws) ? `<label class="takes" title="Generate this many takes, one after another (with a seed, take i uses seed + i)">
+      Takes <input type="number" min="1" max="${MAX_TAKES}" step="1" data-k="takes" data-num value="${ws.takes || 1}"></label>` : "";
+  rt.submitLabel = submit;
   html += `<div class="actions">
-      <button type="submit" class="primary" ${rt.busy ? "disabled" : ""}>${rt.busy ? '<span class="spinner"></span> Working…' : submit}</button>
-      <span class="kbd">Ctrl+Enter</span></div><div class="error" role="alert"></div>`;
+      <button type="submit" class="primary"></button>${takes}<span class="kbd">Ctrl+Enter</span><span class="queue-slot"></span>
+    </div><div class="error" role="alert"></div>`;
   // Keep collapsible sections open/closed across re-renders.
   const openState = new Map([...form.querySelectorAll("details")].map((d) => [d.querySelector("summary").textContent, d.open]));
   form.innerHTML = html;
@@ -526,6 +534,24 @@ function renderForm(ws) {
     if (prev !== undefined) d.open = prev;
   });
   bindForm(ws, form);
+  syncQueue(ws);
+}
+
+// Update the submit button and queue status in place: re-rendering the whole form while jobs run would
+// interrupt typing the next request.
+function syncQueue(ws) {
+  const rt = app.runtime[ws.id];
+  const form = $(".form", rt.el);
+  const button = form.querySelector("button[type='submit']");
+  if (button) {
+    button.textContent = rt.busy ? "Add to queue" : rt.submitLabel;
+    button.title = rt.busy ? "Adds to the queue: it runs when the jobs before it are done" : "";
+  }
+  const slot = form.querySelector(".queue-slot");
+  if (!slot) return;
+  slot.innerHTML = (rt.busy ? `<span class="queue-status"><span class="spinner"></span> Working${rt.queue.length ? ` · ${rt.queue.length} queued` : ""}</span>` : "")
+    + (rt.queue.length ? `<button type="button" class="link danger" data-action="cancel-queue">Cancel queued</button>` : "");
+  slot.querySelector("[data-action='cancel-queue']")?.addEventListener("click", () => cancelQueued(ws));
 }
 
 function bindForm(ws, form) {
@@ -891,7 +917,8 @@ function appendVoice(ws, fd, { audioField, voiceField, target = false }) {
   return `${langName(ws.language)} sample`;
 }
 
-function buildRequest(ws) {
+// The request for the current form. `take` (from 0) numbers repeated takes: with a seed, take i uses seed + i.
+function buildRequest(ws, take = 0) {
   const rt = app.runtime[ws.id];
   const mode = modeOf(ws);
   const fd = new FormData();
@@ -899,6 +926,7 @@ function buildRequest(ws) {
     fd.append("text", ws.text);
     const voice = appendVoice(ws, fd, { audioField: "ref_audio", voiceField: "voice_id" });
     const generation = cleanGen(ws.gen[ws.mode]);
+    if (generation?.seed != null) generation.seed += take;
     if (generation) fd.append("generation", JSON.stringify(generation));
     if (ws.translateFrom) fd.append("translate_from", ws.translateFrom);
     const passes = Math.round(ws.iterations || 1);
@@ -945,41 +973,70 @@ function showError(ws, msg) {
   if (el) el.textContent = msg;
 }
 
-async function generate(ws) {
+// Add the form's request to the workspace queue, once per take. The requests are built now, so editing the
+// form afterwards doesn't change jobs that are already queued.
+function generate(ws) {
   const rt = app.runtime[ws.id];
-  if (rt.busy) return;
   const mode = modeOf(ws);
   showError(ws, "");
-  let req;
+  const count = takesAllowed(ws) ? Math.min(MAX_TAKES, Math.max(1, Math.round(ws.takes || 1))) : 1;
+  const reqs = [];
   try {
-    req = buildRequest(ws);
+    for (let take = 0; take < count; take++) reqs.push(buildRequest(ws, take));
   } catch (e) {
     return showError(ws, e.message);
   }
-  const entry = { id: uid(), label: req.label, text: req.text, pending: true, started: Date.now() };
-  rt.results.unshift(entry);
-  rt.busy = true;
+  reqs.forEach((req, take) => {
+    const label = count > 1 ? `${req.label} · take ${take + 1}/${count}` : req.label;
+    const entry = { id: uid(), label, text: req.text, pending: true, queued: true };
+    rt.results.unshift(entry);
+    rt.queue.push({ entry, req, kind: mode.id });
+  });
   renderResults(ws);
-  renderForm(ws);
+  runQueue(ws);
+}
+
+// Work through the workspace's queue, one request at a time.
+async function runQueue(ws) {
+  const rt = app.runtime[ws.id];
+  if (rt.busy) { syncQueue(ws); return; }  // the running worker picks the new jobs up
+  rt.busy = true;
   syncTabs();
-  try {
-    const res = await api(req.url, req.init);
-    if (req.json) {
-      const body = await res.json();
-      Object.assign(entry, { pending: false, ...(mode.id === "whisper" ? { transcript: body } : { watermark: body }) });
-    } else {
-      const meta = JSON.parse(decodeURIComponent(res.headers.get("X-TTS-Metadata") || "%7B%7D"));
-      const blob = await res.blob();
-      Object.assign(entry, { pending: false, url: URL.createObjectURL(blob), meta });
-    }
-  } catch (e) {
-    Object.assign(entry, { pending: false, error: e.message });
-  } finally {
-    rt.busy = false;
+  while (rt.queue.length) {
+    const { entry, req, kind } = rt.queue.shift();
+    Object.assign(entry, { queued: false, started: Date.now() });
     renderResults(ws);
-    renderForm(ws);
-    syncTabs();
+    syncQueue(ws);
+    try {
+      const res = await api(req.url, req.init);
+      if (req.json) {
+        const body = await res.json();
+        Object.assign(entry, { pending: false, ...(kind === "whisper" ? { transcript: body } : { watermark: body }) });
+      } else {
+        const meta = JSON.parse(decodeURIComponent(res.headers.get("X-TTS-Metadata") || "%7B%7D"));
+        const blob = await res.blob();
+        Object.assign(entry, { pending: false, url: URL.createObjectURL(blob), meta });
+        rt.autoplayId = entry.id;
+      }
+    } catch (e) {
+      Object.assign(entry, { pending: false, error: e.message });
+    }
+    if (!app.runtime[ws.id]) return;  // the workspace was closed
+    renderResults(ws);
   }
+  rt.busy = false;
+  syncQueue(ws);
+  syncTabs();
+}
+
+// Drop queued jobs (all, or one by result id). The job that is running finishes.
+function cancelQueued(ws, id = null) {
+  const rt = app.runtime[ws.id];
+  const dropped = new Set(rt.queue.filter((j) => id == null || j.entry.id === id).map((j) => j.entry));
+  rt.queue = rt.queue.filter((j) => !dropped.has(j.entry));
+  rt.results = rt.results.filter((r) => !dropped.has(r));
+  renderResults(ws);
+  syncQueue(ws);
 }
 
 function renderResults(ws) {
@@ -989,9 +1046,16 @@ function renderResults(ws) {
     list.innerHTML = `<p class="empty">Generated audio appears here.</p>`;
     return;
   }
+  // Re-rendering replaces the <audio> elements: keep whatever is playing going, and only autoplay a new take
+  // when nothing is playing.
+  const playing = [...list.querySelectorAll("audio[data-id]")].find((a) => !a.paused && !a.ended);
+  const resume = playing && { id: playing.dataset.id, time: playing.currentTime };
   const head = (r) => `<div class="title"><span>${esc(r.label)}</span><button class="link" data-remove="${r.id}">remove</button></div>
     ${r.text ? `<div class="text">${esc(r.text)}</div>` : ""}`;
   list.innerHTML = rt.results.map((r, i) => {
+    if (r.queued) return `<div class="result pending queued"><div class="title"><span>${esc(r.label)}</span>
+      <button class="link" data-cancel="${r.id}">cancel</button></div>
+      ${r.text ? `<div class="text">${esc(r.text)}</div>` : ""}<div class="meta">Queued: starts when the jobs before it are done.</div></div>`;
     if (r.pending) return `<div class="result pending"><div class="title"><span>${esc(r.label)}</span><span class="spinner"></span></div>
       ${r.text ? `<div class="text">${esc(r.text)}</div>` : ""}<div class="meta">Working… the first request may take a while to download and load the model.</div></div>`;
     if (r.error) return `<div class="result">${head(r)}<div class="error">${esc(r.error)}</div></div>`;
@@ -1009,7 +1073,7 @@ function renderResults(ws) {
     const m = r.meta || {};
     const file = `chatterbox-${m.mode || "audio"}-${rt.results.length - i}.wav`;
     return `<div class="result">${head(r)}
-      <audio controls preload="metadata" src="${r.url}" ${i === 0 && !r.played ? "autoplay" : ""}></audio>
+      <audio controls preload="metadata" data-id="${r.id}" src="${r.url}" ${!resume && r.id === rt.autoplayId && !r.played ? "autoplay" : ""}></audio>
       <div class="meta"><span>${m.duration ?? "?"} s audio</span><span>${m.elapsed ?? "?"} s to generate</span>${m.model ? `<span>${esc(m.model)}</span>` : ""}${m.segments > 1 ? `<span>${m.segments} chunks</span>` : ""}${m.iterations ? `<span>${m.iterations} re-clone passes</span>` : ""}</div>
       ${m.transcript ? `<div class="spoken"><div><b>Heard${m.source_language ? " (" + esc(langName(m.source_language)) + ")" : ""}:</b> ${esc(m.transcript)}</div>
         <div><b>Said (${esc(langName(m.language))}):</b> ${esc(m.translation)}</div></div>` : ""}
@@ -1019,6 +1083,11 @@ function renderResults(ws) {
   }).join("");
   // Autoplay only once per result.
   rt.results.forEach((r) => { if (r.url) r.played = true; });
+  const resumed = resume && list.querySelector(`audio[data-id="${resume.id}"]`);
+  if (resumed) {
+    resumed.currentTime = resume.time;
+    resumed.play().catch(() => { /* autoplay blocked: it just stays paused */ });
+  }
   list.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
     const r = rt.results.find((x) => x.id === b.dataset.copy);
     try {
@@ -1040,6 +1109,7 @@ function renderResults(ws) {
     renderModes(ws);
     await setAudio(ws, "ref", new File([await (await fetch(r.url)).blob()], r.meta?.iterations ? "recloned-reference.wav" : "cleaned-reference.wav", { type: "audio/wav" }));
   }));
+  list.querySelectorAll("[data-cancel]").forEach((b) => b.addEventListener("click", () => cancelQueued(ws, b.dataset.cancel)));
   list.querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", () => {
     const idx = rt.results.findIndex((r) => r.id === b.dataset.remove);
     const [r] = rt.results.splice(idx, 1);

@@ -349,3 +349,16 @@ def test_reclone_validation(engine):
         engine.original("Too short.", iterations=2)
     with pytest.raises(ValueError, match=r"\[voice\] spans"):
         engine.original(LONG_TEXT + " [voice: podcast]Hi[/voice]", iterations=2)
+
+
+def test_takes_run_in_sequence_with_seed_offsets(engine):
+    results = engine.takes(3, lambda p: engine.turbo("Hello", params=p), GenerationParams(seed=7))
+    seeds = [c[1]["params"].seed for c in engine.backend.calls if c[0] == "synthesize"]
+    assert seeds == [7, 8, 9]
+    assert [r.details["take"] for r in results] == [1, 2, 3] and [r.details["seed"] for r in results] == [7, 8, 9]
+    assert not np.array_equal(results[0].audio, results[1].audio)
+    one = engine.takes(1, lambda p: engine.turbo("Hello", params=p))
+    assert len(one) == 1 and "take" not in one[0].details
+    for bad in (0, 21):
+        with pytest.raises(ValueError, match="between 1 and 20"):
+            engine.takes(bad, lambda p: engine.turbo("Hello", params=p))

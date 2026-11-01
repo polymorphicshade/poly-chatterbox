@@ -305,3 +305,37 @@ def test_reclone_iterations(client):
     res = client.post("/api/tts/multilingual", data={"text": "Court.", "language": "fr", "iterations": "2"})
     assert res.status_code == 400 and "Pass 1 produced only" in res.json()["detail"]
     assert "Re-clone passes" in client.get("/static/app.js").text
+
+
+def test_count_returns_a_zip_of_takes(client):
+    import zipfile
+
+    res = client.post("/api/tts/turbo", data={"text": "Hello", "count": "3", "generation": json.dumps({"seed": 5})})
+    assert res.status_code == 200 and res.headers["content-type"] == "application/zip"
+    assert meta(res)["count"] == 3
+    with zipfile.ZipFile(io.BytesIO(res.content)) as zf:
+        assert sorted(zf.namelist()) == ["metadata.json", "take-01.wav", "take-02.wav", "take-03.wav"]
+        takes = json.loads(zf.read("metadata.json"))
+        assert [t["seed"] for t in takes] == [5, 6, 7] and takes[0]["file"] == "take-01.wav"
+        assert sf.read(io.BytesIO(zf.read("take-02.wav")))[1] == 24000
+    for path, data in (("/api/tts/original", {}), ("/api/tts/nano", {}), ("/api/tts/multilingual", {"language": "fr"})):
+        res = client.post(path, data={"text": "Hi", "count": "2", **data})
+        assert res.headers["content-type"] == "application/zip", path
+    assert_wav(client.post("/api/tts/turbo", data={"text": "Hello", "count": "1"}))
+    assert client.post("/api/tts/turbo", data={"text": "Hello", "count": "21"}).status_code == 422
+
+
+def test_web_ui_has_generation_queue(client):
+    js = client.get("/static/app.js").text
+    assert "Add to queue" in js and "Cancel queued" in js and 'data-k="takes"' in js
+
+
+def test_count_with_reclone_iterations(client):
+    import zipfile
+
+    text = "This sentence is long enough to give a few seconds of speech, so it can be cloned again. " * 2
+    res = client.post("/api/tts/original", data={"text": text, "count": "2", "iterations": "2"})
+    assert res.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(res.content)) as zf:
+        takes = json.loads(zf.read("metadata.json"))
+    assert [(t["take"], t["iterations"]) for t in takes] == [(1, 2), (2, 2)]

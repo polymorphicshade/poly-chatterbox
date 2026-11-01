@@ -17,6 +17,7 @@ A toolkit around [Chatterbox](https://github.com/resemble-ai/chatterbox) with a 
 | Vocal isolation (extract voices from a music track) | Isolate Vocals | `POST /api/vocals` | `poly-chatterbox vocals` |
 | Zero-shot voice cloning (≥ 5 s clip) | every TTS mode | `ref_audio` / `voice_id` on each endpoint | `--ref-audio` / `--voice` |
 | Re-cloning: repeat a clone N times, feeding each take back as the reference | "Re-clone passes" in every TTS mode | `iterations` on each TTS endpoint | `--iterations N` |
+| Several takes in a row, and a generation queue | "Takes" next to Generate; "Add to queue" while busy | `count` on each TTS endpoint (returns a ZIP) | `--count N` |
 | Voice conversion | Voice Conversion | `POST /api/vc` | `poly-chatterbox convert` |
 | Live voice conversion from a microphone (e.g. into Discord) | Voice Changer desktop window / `PolyVoiceChanger.exe` (runs on your PC) | `POST /api/vc` per phrase | `poly-chatterbox stream` |
 | Voice library (built-in, 24 demo voices, your saved clones) | voice picker in every mode | `GET/POST/DELETE /api/voices` | `poly-chatterbox voices` |
@@ -75,6 +76,8 @@ The image runs on its own too: `docker build -t poly-chatterbox .`, then `docker
 ## Web UI
 
 Each **tab is an independent workspace** with every control. Use `+` (or Alt+N) to open one and `×` (or middle-click, or Alt+W) to close it. Double-click a tab to rename it. Workspaces can generate in parallel, and their settings are remembered in the browser.
+
+Each workspace also has a **generation queue**. Set **Takes** next to Generate (up to 20) to queue that many generations of the current request, which run one after another. While a workspace is busy the button reads **Add to queue**, so you can change the text, voice or settings and queue more. Each job keeps the settings it was queued with. Queued jobs show in Results with a *cancel* link, and **Cancel queued** drops all of them; the job that is running finishes. With a fixed seed, take *i* uses seed + *i*, so the takes differ but can be reproduced. Without a seed, every take is a new random draw.
 
 In every TTS mode you choose the voice: the model's built-in voice, a library voice, or a clip you upload or record (which you can save to the library). Turbo and Nano show the paralinguistic tags as buttons that insert at the cursor. Original and Multilingual show exaggeration and CFG / pace as sliders.
 
@@ -236,6 +239,15 @@ This writes `dist\PolyVoiceChanger\PolyVoiceChanger.exe` (keep the whole folder 
 | Voice sounds off | Use a longer, cleaner target clip (10 s of one speaker, no music), or try a target close to your own pitch |
 
 More options: `--target-audio clip.wav` (use a clip directly instead of a library voice), `--max-seconds` (cut a very long phrase) and `--threshold` (what counts as talking; by default measured from the background noise at startup).
+
+## Several takes (batches)
+
+Chatterbox samples, so the same text can come out differently each time and it is often worth generating a few takes and keeping the best. `count` on `/api/tts/original`, `/turbo`, `/nano` and `/multilingual` (1-20) generates that many takes one after another. With `count` above 1, the response is `application/zip` with `take-01.wav`, `take-02.wav`, … and a `metadata.json` that lists each take's metadata (`file`, `take`, `seed`, …). The `X-TTS-Metadata` header then holds a summary (`count`, total `duration` and `elapsed`). In the CLI, `--count N` writes `OUTPUT-1.wav` … `OUTPUT-N.wav`; with `--json` it prints one metadata line per take. Everywhere, a set `seed` becomes seed + *i* for take *i* (counting from 0).
+
+```sh
+poly-chatterbox turbo "Hi there [chuckle]" --voice podcast --count 5 --seed 10 -o hi.wav   # hi-1.wav … hi-5.wav
+curl -X POST localhost:8000/api/tts/turbo -F text="Hi there [chuckle]" -F count=5 -o takes.zip
+```
 
 ## Saved prompts
 

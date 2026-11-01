@@ -8,7 +8,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass, field, replace
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import numpy as np
 
@@ -25,6 +25,7 @@ from .text import parse_markup, translate_markup
 
 MODEL_LABELS = {ORIGINAL: "Chatterbox", TURBO: "Chatterbox-Turbo", NANO: "Chatterbox-Nano", MULTILINGUAL: "Chatterbox Multilingual"}
 MAX_ITERATIONS = 10  # re-clone passes per request
+MAX_TAKES = 20  # generations per batch request
 
 
 @dataclass
@@ -113,6 +114,26 @@ class Engine:
         out, out_sr = self.backend.convert(source, target)
         return SynthesisResult(audio=out, sample_rate=out_sr, mode="vc", voice=label, elapsed=time.perf_counter() - t0,
                                warnings=warnings, details={"model": "Chatterbox VC", "source_duration": round(len(wav) / sr, 3)})
+
+    def takes(self, count: int, synthesize: Callable[[GenerationParams], SynthesisResult],
+              params: Optional[GenerationParams] = None) -> list[SynthesisResult]:
+        """Generate ``count`` takes one after another with ``synthesize(params)``, e.g. ``lambda p: engine.turbo(text, params=p)``.
+
+        With a seed, take ``i`` (from 0) uses ``seed + i``, so the takes differ but the batch is reproducible.
+        """
+        if not 1 <= count <= MAX_TAKES:
+            raise ValueError(f"count must be between 1 and {MAX_TAKES}.")
+        params = params or GenerationParams()
+        results = []
+        for i in range(count):
+            p = params if params.seed is None else replace(params, seed=params.seed + i)
+            result = synthesize(p)
+            if count > 1:
+                result.details["take"] = i + 1
+                if p.seed is not None:
+                    result.details["seed"] = p.seed
+            results.append(result)
+        return results
 
     # ================================================================ library and tools
 
