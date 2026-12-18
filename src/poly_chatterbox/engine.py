@@ -13,6 +13,7 @@ from typing import Any, Callable, Optional
 import numpy as np
 
 from . import audio as A
+from .activity import Activity, uses_models
 from .audio import Audio
 from .backends import (GENERATION_OPTIONS, MULTILINGUAL, MULTILINGUAL_VERSIONS, NANO, ORIGINAL, TTS_MODELS, TURBO, Backend,
                        BackendError, GenerationParams, create_backend)
@@ -62,9 +63,11 @@ class Engine:
         self.library = VoiceLibrary(self.settings.voices_dir)
         self.prompts = PromptStore(self.settings.prompts_dir)
         self._sample_lock = threading.Lock()
+        self.activity = Activity()
 
     # ================================================================ core features
 
+    @uses_models
     def original(self, text: str, ref_audio: Optional[Audio] = None, voice_id: Optional[str] = None,
                  params: Optional[GenerationParams] = None, preset: Optional[str] = None,
                  translate_from: Optional[str] = None, iterations: int = 1) -> SynthesisResult:
@@ -75,6 +78,7 @@ class Engine:
         return self._tts(ORIGINAL, text, ref_audio, voice_id, params or GenerationParams(), preset=preset,
                          translate_from=translate_from, iterations=iterations)
 
+    @uses_models
     def turbo(self, text: str, ref_audio: Optional[Audio] = None, voice_id: Optional[str] = None,
               params: Optional[GenerationParams] = None, nano: bool = False, preset: Optional[str] = None,
               translate_from: Optional[str] = None, iterations: int = 1) -> SynthesisResult:
@@ -82,6 +86,7 @@ class Engine:
         return self._tts(NANO if nano else TURBO, text, ref_audio, voice_id, params or GenerationParams(), preset=preset,
                          translate_from=translate_from, iterations=iterations)
 
+    @uses_models
     def multilingual(self, text: str, language: str, ref_audio: Optional[Audio] = None,
                      voice_id: Optional[str] = None, version: Optional[str] = None,
                      params: Optional[GenerationParams] = None, preset: Optional[str] = None,
@@ -100,6 +105,7 @@ class Engine:
         return self._tts(MULTILINGUAL, text, ref_audio, voice_id, p, language=lang, version=version, preset=preset,
                          translate_from=translate_from, iterations=iterations)
 
+    @uses_models
     def convert(self, source: Audio, target_audio: Optional[Audio] = None,
                 target_voice_id: Optional[str] = None) -> SynthesisResult:
         """Voice conversion: re-voice existing speech with a target voice's timbre."""
@@ -115,6 +121,7 @@ class Engine:
         return SynthesisResult(audio=out, sample_rate=out_sr, mode="vc", voice=label, elapsed=time.perf_counter() - t0,
                                warnings=warnings, details={"model": "Chatterbox VC", "source_duration": round(len(wav) / sr, 3)})
 
+    @uses_models
     def takes(self, count: int, synthesize: Callable[[GenerationParams], SynthesisResult],
               params: Optional[GenerationParams] = None) -> list[SynthesisResult]:
         """Generate ``count`` takes one after another with ``synthesize(params)``, e.g. ``lambda p: engine.turbo(text, params=p)``.
@@ -137,6 +144,7 @@ class Engine:
 
     # ================================================================ library and tools
 
+    @uses_models
     def translate(self, text: str, source: str, target: str) -> dict[str, Any]:
         """Translate dialog between two of the 23 supported languages. ``[tags]`` and markup are kept as they are."""
         if not text or not text.strip():
@@ -147,6 +155,7 @@ class Engine:
             text, lambda sentences: self.backend.translate(sentences, src, tgt), self.settings.max_chunk_chars)
         return {"text": out, "source": src, "target": tgt, "elapsed": round(time.perf_counter() - t0, 3)}
 
+    @uses_models
     def denoise(self, audio: Audio) -> SynthesisResult:
         """Remove background noise from a recording (e.g. a reference clip made in a noisy room), keeping the voice.
 
@@ -163,6 +172,7 @@ class Engine:
         return SynthesisResult(audio=out, sample_rate=out_sr, mode="denoise", elapsed=time.perf_counter() - t0,
                                details={"model": self.settings.denoise_model, "source_duration": round(len(wav) / sr, 3)})
 
+    @uses_models
     def isolate_vocals(self, audio: Audio) -> SynthesisResult:
         """Extract the vocals (singing or speech) from a music track, leaving out the instruments and drums.
 
@@ -179,6 +189,7 @@ class Engine:
         return SynthesisResult(audio=out, sample_rate=out_sr, mode="vocals", elapsed=time.perf_counter() - t0,
                                details={"model": "Hybrid Demucs", "source_duration": round(len(wav) / sr, 3)})
 
+    @uses_models
     def save_voice(self, name: str, ref_audio: Audio, language: Optional[str] = None,
                    description: Optional[str] = None, denoise: bool = False) -> Voice:
         """Save a cloned voice. ``denoise``: remove background noise from the clip first."""
@@ -212,6 +223,7 @@ class Engine:
             language=normalize_language(language) if language else None, version=version or None,
             voice_id=voice_id or None, generation={k: v for k, v in (generation or {}).items() if v is not None}))
 
+    @uses_models
     def transcribe(self, audio: Audio, language: Optional[str] = None) -> dict[str, Any]:
         """Whisper speech-to-text. ``language`` is a code or name; unset or "auto" detects it."""
         wav, sr = audio
@@ -227,6 +239,7 @@ class Engine:
         return {**out, "language": language or out.get("language"), "duration": round(len(wav) / sr, 3),
                 "elapsed": round(time.perf_counter() - t0, 3)}
 
+    @uses_models
     def translate_speech(self, source: Audio, language: str, source_language: Optional[str] = None,
                          ref_audio: Optional[Audio] = None, voice_id: Optional[str] = None, keep_voice: bool = False,
                          version: Optional[str] = None, params: Optional[GenerationParams] = None,
@@ -258,6 +271,7 @@ class Engine:
                                "source_duration": heard["duration"]})
         return result
 
+    @uses_models
     def detect_watermark(self, audio: Audio) -> dict[str, Any]:
         """Look for the Perth watermark that Chatterbox embeds in everything it generates."""
         score = self.backend.detect_watermark(audio)
@@ -265,6 +279,14 @@ class Engine:
 
     def info(self) -> dict[str, Any]:
         return self.backend.status()
+
+    def unload(self, wait: bool = False) -> dict[str, Any]:
+        """Free every loaded model and its VRAM, e.g. for another app on the same GPU.
+
+        While requests are running: ``wait`` for them, or raise ``BusyError``.
+        """
+        with self.activity.idle(wait):
+            return {"unloaded": self.backend.unload(), "vram": self.backend.vram()}
 
     # ================================================================ internals
 

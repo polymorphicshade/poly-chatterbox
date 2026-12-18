@@ -1120,6 +1120,28 @@ function renderResults(ws) {
 
 // ------------------------------------------------------------------ boot
 
+// Frees the GPU for other apps. The models load again on the next request.
+async function unloadModels() {
+  const btn = $("#unload"), status = $("#status");
+  const before = { text: status.textContent, cls: status.className };
+  btn.disabled = true;
+  status.textContent = "Unloading models…";
+  try {
+    const { unloaded, vram } = await (await api("/api/unload", { method: "POST" })).json();
+    status.textContent = (unloaded.length ? `Unloaded ${unloaded.join(", ")}` : "No models were loaded")
+      + (vram ? ` · ${vram.free_gb} of ${vram.total_gb} GB VRAM free` : "");
+    status.className = "status ok";
+  } catch (e) {
+    status.textContent = e.message;
+    status.className = "status err";
+  }
+  setTimeout(() => {
+    status.textContent = before.text;
+    status.className = before.cls;
+    btn.disabled = false;
+  }, 5000);
+}
+
 async function boot() {
   load();
   const status = $("#status");
@@ -1138,6 +1160,7 @@ async function boot() {
   renderTabs();
   activate(app.activeId);
   $("#new-tab").addEventListener("click", addWorkspace);
+  $("#unload").addEventListener("click", unloadModels);
   document.addEventListener("keydown", (e) => {
     if (e.altKey && e.key.toLowerCase() === "n") { e.preventDefault(); addWorkspace(); }
     if (e.altKey && e.key.toLowerCase() === "w") { e.preventDefault(); closeWorkspace(app.activeId); }

@@ -330,6 +330,20 @@ curl -X POST localhost:8000/api/transcribe -F audio=@speech.wav -F language=fr
 
 The full schema is at `/docs`.
 
+## Sharing the GPU with other apps
+
+Models stay in VRAM after a request so that the next one is fast. To hand the GPU to another app, free them with **Unload models** in the top bar, or over the API:
+
+```sh
+curl -X POST localhost:8000/api/unload               # 409 if a request is running
+curl -X POST "localhost:8000/api/unload?wait=true"   # waits for running requests first
+poly-chatterbox --server http://127.0.0.1:8000 unload [--wait]
+```
+
+It frees every model, including Whisper and the other helpers, and returns `{"unloaded": [names], "vram": {"free_gb", "total_gb"}}`. Each model loads again the next time it is used. The process itself keeps a few hundred MB for its CUDA context until it exits.
+
+The FramePack Studio, Qwen Image, Stable Diffusion, Chatterbox and Qwen3-TTS servers all answer the same `POST /api/unload`. On one machine, give each its own `PORT` (and `HTTPS_PORT`) in `.env`, and before sending one of them work, unload the others.
+
 ## Watermarking
 
 Every clip Chatterbox generates carries Resemble AI's [Perth](https://github.com/resemble-ai/perth) watermark, an imperceptible neural watermark that survives MP3 compression and common edits. The Watermark mode, `POST /api/watermark` and `poly-chatterbox watermark` report whether a clip carries it.

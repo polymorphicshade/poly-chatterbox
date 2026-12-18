@@ -147,5 +147,13 @@ class Backend(ABC):
     def detect_watermark(self, audio: Audio) -> float:
         """Perth watermark score: 1.0 for Chatterbox output, 0.0 for unwatermarked audio."""
 
+    def unload(self) -> list[str]:
+        """Free every loaded model and its VRAM; returns their names. They load again when next used."""
+        return []
+
+    def vram(self) -> Optional[dict[str, float]]:
+        """Free and total memory of the GPU in GB, counting every process on it (None: no GPU in use)."""
+        return None
+
     def status(self) -> dict[str, Any]:
         return {"backend": self.name}

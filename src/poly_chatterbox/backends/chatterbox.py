@@ -152,6 +152,26 @@ class ChatterboxBackend(Backend):
                 log.info("Loaded %s in %.1fs", key, time.perf_counter() - t0)
             return self._aux[key]
 
+    def unload(self) -> list[str]:
+        with self._lock:
+            names = [*self._models, *self._aux]
+            for cache in (self._models, self._aux, self._builtin, self._voices):  # cached voices are GPU tensors too
+                cache.clear()
+            self._watermarker = None
+            self._free_memory()
+        if names:
+            log.info("Unloaded %s", ", ".join(names))
+        return names
+
+    def vram(self) -> Optional[dict[str, float]]:
+        import torch
+
+        # Asking CUDA would claim a few hundred MB in a process that hasn't used it yet.
+        if not torch.cuda.is_initialized():
+            return None
+        free, total = torch.cuda.mem_get_info()
+        return {"free_gb": round(free / 1024**3, 2), "total_gb": round(total / 1024**3, 2)}
+
     @staticmethod
     def _free_memory() -> None:
         import gc
@@ -360,7 +380,7 @@ class ChatterboxBackend(Backend):
     def status(self) -> dict[str, Any]:
         import torch
 
-        info: dict[str, Any] = {"backend": self.name, "device": self.device, "loaded": list(self._models),
+        info: dict[str, Any] = {"backend": self.name, "device": self.device, "loaded": [*self._models, *self._aux],
                                 "cuda": torch.cuda.is_available()}
         if torch.cuda.is_available():
             info["gpu"] = torch.cuda.get_device_name(0)

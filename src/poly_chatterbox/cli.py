@@ -241,6 +241,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("info", help="Show backend, models, languages and generation options.")
 
+    p = sub.add_parser("unload", help="Free the GPU memory of a running server (needs --server). Models load again when next used.")
+    p.add_argument("--wait", action="store_true", help="Wait for running requests to finish instead of failing.")
+
     p = sub.add_parser("serve", help="Run the web UI + REST API.")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
@@ -278,6 +281,9 @@ def run(args) -> int:
 
         return stream.list_devices()
 
+    if args.command == "unload" and not args.server:
+        raise ValueError("unload frees the models of a running server: give its address with --server URL.")
+
     client = _client(args)
     cmd = args.command
     if cmd == "stream":
@@ -287,6 +293,9 @@ def run(args) -> int:
                           args.silence_ms, args.min_ms, args.max_seconds)
     if cmd == "info":
         print(json.dumps(client.info(), indent=2, ensure_ascii=False))
+        return 0
+    if cmd == "unload":
+        print(json.dumps(client.unload(args.wait), indent=2))
         return 0
     if cmd == "voices":
         return _voices(args, client)

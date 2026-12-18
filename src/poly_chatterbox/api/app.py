@@ -13,13 +13,14 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from .. import __version__
+from ..activity import BusyError
 from ..audio import Audio, load_audio
 from ..backends import GENERATION_OPTIONS, MULTILINGUAL_VERSIONS, BackendError
 from ..engine import MAX_ITERATIONS, MAX_TAKES, MODEL_LABELS, Engine, SynthesisResult, get_engine
@@ -142,6 +143,10 @@ def create_app(engine: Optional[Engine] = None) -> FastAPI:
     async def _backend_error(_: Request, exc: BackendError):
         return JSONResponse({"detail": str(exc)}, status_code=503)
 
+    @app.exception_handler(BusyError)
+    async def _busy_error(_: Request, exc: BusyError):
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
     # ------------------------------------------------------------------ metadata
 
     @app.get("/api/health", tags=["meta"])
@@ -166,6 +171,11 @@ def create_app(engine: Optional[Engine] = None) -> FastAPI:
             "reference_audio": {"min_seconds": e.settings.min_ref_seconds, "max_seconds": e.settings.max_ref_seconds},
             "max_chunk_chars": e.settings.max_chunk_chars,
         }
+
+    @app.post("/api/unload", tags=["meta"], responses={409: {"description": "A request is using the models (and wait is false)."}})
+    async def unload(wait: bool = Query(False, description="Wait for running requests to finish instead of answering 409.")):
+        """Free every loaded model and its VRAM, so another app can use the GPU. Models load again when next used."""
+        return await run_in_threadpool(eng().unload, wait)
 
     @app.get("/api/presets", tags=["meta"])
     def presets():

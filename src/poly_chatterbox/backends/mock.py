@@ -41,10 +41,12 @@ class MockBackend(Backend):
 
     def __init__(self, settings: Any = None):
         self.calls: list[tuple[str, dict]] = []  # inspected by tests
+        self.loaded: dict[str, None] = {}  # models "loaded" since the last unload
 
     def synthesize(self, model, texts, voice, params, language=None, version=None):
         self.calls.append(("synthesize", dict(model=model, texts=texts, voice=voice is not None, params=params,
                                               language=language, version=version)))
+        self.loaded[model] = None
         key = f"{model}|{version}|{language}|{_voice_key(voice)}"
         return [_tone(min(30.0, max(0.5, 0.065 * len(t))), key, params.seed) for t in texts], SAMPLE_RATE
 
@@ -78,3 +80,8 @@ class MockBackend(Backend):
 
     def status(self):
         return {"backend": self.name, "loaded": [], "note": "placeholder tones, not speech"}
+
+    def unload(self):
+        names = list(self.loaded)
+        self.loaded.clear()
+        return names

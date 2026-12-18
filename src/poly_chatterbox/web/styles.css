@@ -51,6 +51,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .status.ok { color: var(--text); }
 .status.err { color: var(--danger); border-color: var(--danger); }
 .docs-link { margin-left: auto; color: var(--muted); font-size: 13px; }
+.topbar .btn { padding: 3px 12px; font-size: 13px; white-space: nowrap; }
+.topbar .btn:disabled { opacity: .5; cursor: progress; }
 
 /* ---------- tabs ---------- */
 .tabbar { display: flex; align-items: flex-end; gap: 4px; padding: 8px 20px 0; background: var(--bg); border-bottom: 1px solid var(--border); overflow-x: auto; }

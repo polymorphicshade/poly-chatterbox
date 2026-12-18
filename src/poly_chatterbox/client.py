@@ -244,3 +244,6 @@ class HttpClient:
 
     def info(self) -> dict:
         return self._check(self.http.get("/api/info")).json()
+
+    def unload(self, wait=False) -> dict:
+        return self._check(self.http.post("/api/unload", params={"wait": wait})).json()
