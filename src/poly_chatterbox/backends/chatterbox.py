@@ -20,7 +20,7 @@ from ..config import Settings
 from ..languages import normalize_language
 from .base import MULTILINGUAL, NANO, ORIGINAL, TURBO, Backend, BackendError, GenerationParams
 
-log = logging.getLogger(__name__)
+log = logging.getLogger(__name__.removeprefix("poly_"))
 
 VC = "vc"
 WHISPER = "whisper"

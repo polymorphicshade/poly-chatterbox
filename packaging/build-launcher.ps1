@@ -1,4 +1,4 @@
-# Builds dist\launcher\PolyVoiceChanger.exe: a ~45 MB launcher that installs the voice changer on first run
+# Builds dist\launcher\VoiceChanger.exe: a ~45 MB launcher that installs the voice changer on first run
 # (Python, PyTorch with CUDA and poly-chatterbox from GitHub) into %LOCALAPPDATA%\PolyVoiceChanger, then starts it.
 # Usage:  powershell -ExecutionPolicy Bypass -File packaging\build-launcher.ps1
 $ErrorActionPreference = "Stop"
@@ -32,9 +32,9 @@ Get-Pinned "https://github.com/git-for-windows/git/releases/download/$MinGitTag/
 Set-Content "$downloads\tools-version.txt" "uv $UvVersion, $MinGitFile" -Encoding ascii
 
 uv run --no-project --python 3.12 --with "pyinstaller>=6.11" pyinstaller --noconfirm `
-    --distpath dist\launcher --workpath build\launcher packaging\PolyVoiceChangerSetup.spec
+    --distpath dist\launcher --workpath build\launcher packaging\VoiceChangerSetup.spec
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Remove-Item build\launcher -Recurse -Force
 
 Copy-Item packaging\README-friends.txt dist\launcher\README.txt
-Get-Item dist\launcher\PolyVoiceChanger.exe | Select-Object Name, @{n = "MB"; e = { [math]::Round($_.Length / 1MB, 1) } }
+Get-Item dist\launcher\VoiceChanger.exe | Select-Object Name, @{n = "MB"; e = { [math]::Round($_.Length / 1MB, 1) } }

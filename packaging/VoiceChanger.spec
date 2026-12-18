@@ -1,5 +1,5 @@
-# PyInstaller spec for PolyVoiceChanger.exe: the live voice changer GUI with torch (CUDA) bundled.
-# Build it with packaging/build.ps1. Output: dist/PolyVoiceChanger/ (a folder; share it zipped).
+# PyInstaller spec for VoiceChanger.exe: the live voice changer GUI with torch (CUDA) bundled.
+# Build it with packaging/build.ps1. Output: dist/VoiceChanger/ (a folder; share it zipped).
 from pathlib import PurePath
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
@@ -39,8 +39,8 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="PolyVoiceChanger",
+    name="VoiceChanger",
     console=False,
     upx=False,
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="PolyVoiceChanger", upx=False)
+coll = COLLECT(exe, a.binaries, a.datas, name="VoiceChanger", upx=False)

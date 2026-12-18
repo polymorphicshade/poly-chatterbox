@@ -109,7 +109,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="poly-chatterbox",
                                      description="Chatterbox TTS: voice cloning in English and 23 languages, voice conversion.")
     parser.add_argument("--server", default=os.environ.get("POLY_CHATTERBOX_SERVER"),
-                        help="Use a running poly-chatterbox server (e.g. http://127.0.0.1:8000) instead of loading models locally.")
+                        help="Use a running Chatterbox server (e.g. http://127.0.0.1:8000) instead of loading models locally.")
     parser.add_argument("--insecure", action="store_true",
                         help="With --server: don't verify the TLS certificate (for the self-signed HTTPS stack).")
     parser.add_argument("--backend", choices=["chatterbox", "mock"], help="Local backend (default: chatterbox; env POLY_CHATTERBOX_BACKEND).")
@@ -447,7 +447,7 @@ def _serve(args) -> int:
                 raise ValueError(f"Unknown model(s) to preload: {', '.join(unknown)}. Use {', '.join(keys)}.")
             for name in names:
                 engine.backend.model(keys[name])
-    print(f"Poly Chatterbox on http://{args.host}:{args.port}  (API docs: /docs, backend: {engine.backend.name})", file=sys.stderr)
+    print(f"Chatterbox on http://{args.host}:{args.port}  (API docs: /docs, backend: {engine.backend.name})", file=sys.stderr)
     uvicorn.run(create_app(engine), host=args.host, port=args.port, log_level="info")
     return 0
 

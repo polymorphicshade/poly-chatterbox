@@ -1,4 +1,4 @@
-# PyInstaller spec for the small PolyVoiceChanger launcher (one file): it installs the voice changer on first
+# PyInstaller spec for the small Voice Changer launcher (one file): it installs the voice changer on first
 # run with the uv and MinGit it carries. Build it with packaging/build-launcher.ps1, which downloads those two.
 DOWNLOADS = SPECPATH + "/downloads"
 
@@ -14,7 +14,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name="PolyVoiceChanger",
+    name="VoiceChanger",
     console=False,
     upx=False,
 )

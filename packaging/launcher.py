@@ -1,4 +1,4 @@
-"""PolyVoiceChanger launcher: a small EXE that installs the voice changer on first run, then starts it.
+"""Voice Changer launcher: a small EXE that installs the voice changer on first run, then starts it.
 
 It carries uv (installs Python and the packages) and MinGit (uv needs git for the git dependencies).
 Everything goes in %LOCALAPPDATA%\\PolyVoiceChanger: the tools, a managed Python, a venv with
@@ -22,7 +22,7 @@ import zipfile
 from pathlib import Path
 from typing import Optional
 
-APP_NAME = "Poly Voice Changer"
+APP_NAME = "Voice Changer"
 REPO = os.environ.get("POLY_VOICE_CHANGER_REPO", "https://github.com/polymorphicshade/poly-chatterbox")
 BRANCH = os.environ.get("POLY_VOICE_CHANGER_BRANCH", "dev")
 HOME = Path(os.environ.get("POLY_VOICE_CHANGER_HOME")

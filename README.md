@@ -19,7 +19,7 @@ A toolkit around [Chatterbox](https://github.com/resemble-ai/chatterbox) with a 
 | Re-cloning: repeat a clone N times, feeding each take back as the reference | "Re-clone passes" in every TTS mode | `iterations` on each TTS endpoint | `--iterations N` |
 | Several takes in a row, and a generation queue | "Takes" next to Generate; "Add to queue" while busy | `count` on each TTS endpoint (returns a ZIP) | `--count N` |
 | Voice conversion | Voice Conversion | `POST /api/vc` | `poly-chatterbox convert` |
-| Live voice conversion from a microphone (e.g. into Discord) | Voice Changer desktop window / `PolyVoiceChanger.exe` (runs on your PC) | `POST /api/vc` per phrase | `poly-chatterbox stream` |
+| Live voice conversion from a microphone (e.g. into Discord) | Voice Changer desktop window / `VoiceChanger.exe` (runs on your PC) | `POST /api/vc` per phrase | `poly-chatterbox stream` |
 | Voice library (built-in, 24 demo voices, your saved clones) | voice picker in every mode | `GET/POST/DELETE /api/voices` | `poly-chatterbox voices` |
 | Perth watermark detection | Watermark | `POST /api/watermark` | `poly-chatterbox watermark` |
 | Speech to text with Whisper | Transcribe | `POST /api/transcribe` | `poly-chatterbox transcribe` |
@@ -157,7 +157,7 @@ The Windows steps below were tested end to end. The macOS and Linux setups use e
 
 1. **Install the virtual cable.** Download VB-CABLE, unzip it, run `VBCABLE_Setup_x64.exe` as administrator, then reboot. Windows now has a playback device called **CABLE Input** and a recording device called **CABLE Output**: audio sent to the first comes out of the second.
 
-2. **Install poly-chatterbox's dependencies.** In the repo folder:
+2. **Install the dependencies.** In the repo folder:
    ```
    uv sync --extra chatterbox --extra stream
    ```
@@ -187,13 +187,13 @@ The Windows steps below were tested end to end. The macOS and Linux setups use e
 
 The same live conversion with a desktop window instead of commands. You pick the voice (or **Add voice…** from a clip), the microphone and the output, which defaults to **CABLE Input**, then press **Start**. Run it from the repo with `uv run --extra chatterbox --extra stream poly-chatterbox-voice-changer`.
 
-To give it to people without Python, build the launcher, a single ~65 MB `PolyVoiceChanger.exe`:
+To give it to people without Python, build the launcher, a single ~65 MB `VoiceChanger.exe`:
 
 ```
 powershell -File packaginguild-launcher.ps1
 ```
 
-It writes `dist\launcher\PolyVoiceChanger.exe`. It carries [uv](https://docs.astral.sh/uv/) and MinGit, which are pinned and checksum-verified. On first run it installs Python 3.12, PyTorch with CUDA 12.8 and `poly-chatterbox[chatterbox,stream]` from this repo's `dev` branch into `%LOCALAPPDATA%\PolyVoiceChanger` (about 3 GB, shown in a progress window), then starts the window. On later runs it checks the branch and offers to update when there is a new commit, so push to `dev` to ship a change. Deleting that folder uninstalls everything.
+It writes `dist\launcher\VoiceChanger.exe`. It carries [uv](https://docs.astral.sh/uv/) and MinGit, which are pinned and checksum-verified. On first run it installs Python 3.12, PyTorch with CUDA 12.8 and `poly-chatterbox[chatterbox,stream]` from this repo's `dev` branch into `%LOCALAPPDATA%\PolyVoiceChanger` (about 3 GB, shown in a progress window), then starts the window. On later runs it checks the branch and offers to update when there is a new commit, so push to `dev` to ship a change. Deleting that folder uninstalls everything.
 
 For offline installs, build a self-contained folder with torch and CUDA bundled (about 4–5 GB):
 
@@ -201,7 +201,7 @@ For offline installs, build a self-contained folder with torch and CUDA bundled 
 powershell -File packaging\build.ps1 -Zip
 ```
 
-This writes `dist\PolyVoiceChanger\PolyVoiceChanger.exe` (keep the whole folder together), a friend-facing `README.txt` and `dist\PolyVoiceChanger.zip`. The build ends with a smoke test (`PolyVoiceChanger.exe --check`) that loads the model and converts a test clip. Each friend needs an NVIDIA GPU and VB-CABLE. The model (about 1 GB) downloads on the first Start. Voices, settings and the log go in `%LOCALAPPDATA%\PolyVoiceChanger`.
+This writes `dist\VoiceChanger\VoiceChanger.exe` (keep the whole folder together), a friend-facing `README.txt` and `dist\VoiceChanger.zip`. The build ends with a smoke test (`VoiceChanger.exe --check`) that loads the model and converts a test clip. Each friend needs an NVIDIA GPU and VB-CABLE. The model (about 1 GB) downloads on the first Start. Voices, settings and the log go in `%LOCALAPPDATA%\PolyVoiceChanger`.
 
 ### macOS
 

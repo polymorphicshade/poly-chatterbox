@@ -4,7 +4,7 @@ Pick a voice (or add one from a clip), a microphone and an output device, typica
 of a virtual audio cable, and press Start. Apps such as Discord then use "CABLE Output" as their
 microphone and hear the converted voice. Everything runs in-process on this PC's GPU.
 
-Run it with ``uv run poly-chatterbox-voice-changer``, or as the packaged ``PolyVoiceChanger.exe``
+Run it with ``uv run poly-chatterbox-voice-changer``, or as the packaged ``VoiceChanger.exe``
 (see ``packaging/``). ``--check`` loads the model, converts a test clip and exits (results in the log file).
 """
 
@@ -20,7 +20,7 @@ import webbrowser
 from pathlib import Path
 from typing import Callable, Optional
 
-APP_NAME = "Poly Voice Changer"
+APP_NAME = "Voice Changer"
 VB_CABLE_URL = "https://vb-audio.com/Cable/"
 FROZEN = getattr(sys, "frozen", False)
 # A windowed EXE or pythonw (as the launcher starts it) has no stdout/stderr: log to a file instead.

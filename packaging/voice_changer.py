@@ -1,4 +1,4 @@
-"""PyInstaller entry point for PolyVoiceChanger.exe (see PolyVoiceChanger.spec)."""
+"""PyInstaller entry point for VoiceChanger.exe (see VoiceChanger.spec)."""
 
 import multiprocessing
 import sys

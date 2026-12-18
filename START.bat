@@ -1,5 +1,5 @@
 @echo off
-rem Launches the poly-chatterbox server. Extra arguments are passed to "poly-chatterbox serve".
+rem Launches the Chatterbox server. Extra arguments are passed to "poly-chatterbox serve".
 cd /d "%~dp0"
 
 if not exist ".venv\Scripts\activate.bat" (

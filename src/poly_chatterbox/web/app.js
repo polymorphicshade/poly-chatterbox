@@ -1,4 +1,4 @@
-// Poly Chatterbox web UI. Every action goes through the REST API under /api.
+// Chatterbox web UI. Every action goes through the REST API under /api.
 "use strict";
 
 const STORAGE_KEY = "polychatterbox.workspaces.v1";

@@ -102,7 +102,7 @@ def test_watermark(client):
 
 def test_web_ui_served(client):
     res = client.get("/")
-    assert res.status_code == 200 and "workspace-template" in res.text and "Poly Chatterbox" in res.text
+    assert res.status_code == 200 and "workspace-template" in res.text and "<title>Chatterbox</title>" in res.text
     assert client.get("/static/app.js").status_code == 200
 
 

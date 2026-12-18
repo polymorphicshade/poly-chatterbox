@@ -99,7 +99,7 @@ def _generation_form(raw: Optional[str]) -> Optional[GenerationOptions]:
 
 def create_app(engine: Optional[Engine] = None) -> FastAPI:
     app = FastAPI(
-        title="Poly Chatterbox",
+        title="Chatterbox",
         version=__version__,
         description="Chatterbox text-to-speech: zero-shot voice cloning in English (Chatterbox, Turbo, Nano) and "
                     "23 languages (Multilingual), paralinguistic tags, voice conversion and a voice library.",

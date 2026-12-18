@@ -1,5 +1,5 @@
-Poly Voice Changer
-==================
+Voice Changer
+=============
 
 Talk into your microphone and other apps (Discord, games, OBS) hear you in another voice.
 
@@ -11,10 +11,10 @@ You need
 
 Setup (once)
 ------------
-1. Run PolyVoiceChanger.exe. The first time, it downloads and installs what it needs (about 3 GB):
+1. Run VoiceChanger.exe. The first time, it downloads and installs what it needs (about 3 GB):
    this can take 10 minutes or more. Later starts are quick, and it offers to install updates.
    (If you got the large folder version instead, unzip the whole folder somewhere permanent and run
-   PolyVoiceChanger.exe from it.)
+   VoiceChanger.exe from it.)
 2. Click "Add voice...", type a name, choose a clip of the voice (5-60 seconds of one person talking
    clearly, no music) and Save.
 

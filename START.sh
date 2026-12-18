@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launches the poly-chatterbox server. Extra arguments are passed to "poly-chatterbox serve".
+# Launches the Chatterbox server. Extra arguments are passed to "poly-chatterbox serve".
 set -e
 cd "$(dirname "$0")"
 
